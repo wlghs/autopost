@@ -7,6 +7,7 @@ import { ContentController } from './content/content.controller';
 import { ContentGitService } from './content/content-git.service';
 import { ContentService } from './content/content.service';
 import { ContentStorageService } from './content/content-storage.service';
+import { ContentWatchService } from './content/content-watch.service';
 import appConfig from './config/app.config';
 import { envValidationSchema } from './config/env.validation';
 import { RealtimeGateway } from './realtime/realtime.gateway';
@@ -35,6 +36,7 @@ import { RealtimeService } from './realtime/realtime.service';
     ContentService,
     ContentStorageService,
     ContentGitService,
+    ContentWatchService,
   ],
 })
 export class AppModule {}

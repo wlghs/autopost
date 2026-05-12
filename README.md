@@ -6,6 +6,7 @@
 
 - HTTP 上传文件：`multipart/form-data`
 - WebSocket 上传文件：`Socket.IO + base64`
+- 监听日期目录并自动发布内容
 - 自动写入每日 Markdown 文章
 - 自动生成 `frontmatter`
 - 自动保存图片、音频、视频和其他附件
@@ -82,6 +83,11 @@ CONTENT_GIT_AUTHOR_EMAIL=autopost@example.com
 CONTENT_DEFAULT_TAGS=
 CONTENT_DEFAULT_CATEGORIES=
 CONTENT_DEFAULT_DRAFT=false
+CONTENT_WATCH_ENABLED=false
+CONTENT_WATCH_SOURCE_ROOT=D:/autopost-watch-source
+CONTENT_WATCH_DEBOUNCE_MS=3000
+CONTENT_WATCH_STABILITY_MS=1000
+CONTENT_WATCH_POLL_INTERVAL_MS=1000
 ```
 
 关键含义：
@@ -91,6 +97,11 @@ CONTENT_DEFAULT_DRAFT=false
 - `CONTENT_DAILY_NAME`: 每日文章文件名中的固定 `{name}`
 - `CONTENT_DEFAULT_TAGS`: 默认标签，逗号分隔
 - `CONTENT_DEFAULT_CATEGORIES`: 默认分类，逗号分隔
+- `CONTENT_WATCH_ENABLED`: 是否启用目录监听自动发布
+- `CONTENT_WATCH_SOURCE_ROOT`: 监听根目录，服务会监控其中当天的 `YYYY-MM-DD` 子目录
+- `CONTENT_WATCH_DEBOUNCE_MS`: 文件变化防抖窗口，单位毫秒
+- `CONTENT_WATCH_STABILITY_MS`: 等待文件写入稳定的时间，单位毫秒
+- `CONTENT_WATCH_POLL_INTERVAL_MS`: 文件稳定检测轮询间隔，单位毫秒
 
 ## 文章与附件写入规则
 
@@ -117,6 +128,14 @@ YYYY-MM-DD-{CONTENT_DAILY_NAME}.md
 ```md
 ## 20:30:00 Evening Note
 ```
+
+目录监听自动发布时，会把同一轮防抖窗口内的变化合并成一个分节，例如：
+
+```md
+## 20:30:00 Auto Publish
+```
+
+该分节默认不写正文，只写本轮变化文件对应的附件引用列表。
 
 `frontmatter` 默认结构：
 
@@ -145,6 +164,12 @@ curl.exe http://127.0.0.1:3000/api
 ```bash
 curl.exe http://127.0.0.1:3000/api/health
 ```
+
+响应中除了基础状态外，还包含：
+
+- `websocket`: WebSocket 网关状态
+- `content`: 内容发布配置状态
+- `watcher`: 目录监听状态，包括是否启用、当前监听目录、待处理变更数、最近一次自动发布时间和最近错误
 
 ### 上传内容
 
@@ -266,6 +291,61 @@ client.on('content.failed', (payload) => {
 });
 ```
 
+## 目录监听自动发布
+
+当 `CONTENT_WATCH_ENABLED=true` 时，服务会在启动后自动启用目录监听。
+
+### 监听目录规则
+
+监听根目录由 `CONTENT_WATCH_SOURCE_ROOT` 指定，服务只监听当天日期目录：
+
+```text
+{CONTENT_WATCH_SOURCE_ROOT}/YYYY-MM-DD/
+```
+
+示例：
+
+```text
+D:/autopost-watch-source/2026-05-13/
+```
+
+服务会按 `CONTENT_TIMEZONE` 计算“今天”，并在跨天后自动切换到新的日期目录。
+
+### 自动发布行为
+
+- 只处理当天目录下的普通文件，不处理子目录
+- 监听新增和修改事件
+- 同一防抖窗口内的多次变化会合并为一次发布
+- 同一个文件在窗口内被多次修改，只发布最终版本
+- 已存在于监听目录、且自 watcher 启动后没有变化的文件不会自动补发
+- 自动发布生成的文章路径、frontmatter、附件目录、Git 提交与 API 上传保持一致
+- 自动发布的分节标题固定为 `Auto Publish`
+- 自动发布默认不读取文件正文，只根据 MIME 类型插入附件引用
+
+### 临时文件与频繁变化处理
+
+为避免频繁写入时产生噪音，监听逻辑包含两层保护：
+
+- 防抖：`CONTENT_WATCH_DEBOUNCE_MS` 时间窗内的多次事件只触发一次发布
+- 写入稳定等待：`CONTENT_WATCH_STABILITY_MS` 配合轮询间隔，等待文件停止变化后再处理
+
+同时会忽略常见临时文件，例如：
+
+- `*.tmp`
+- `~filename`
+- `filename~`
+- `~$filename`
+
+### 自动发布结果
+
+自动发布会调用与 API/WS 相同的发布链路，因此成功后同样会执行：
+
+1. `git add`
+2. `git commit`
+3. `git push origin <branch>`
+
+`source` 字段会标记为 `watch`。
+
 ## Markdown 生成规则
 
 服务会根据 MIME 类型插入不同的 Markdown 引用：
@@ -311,6 +391,8 @@ npm run test:e2e
 
 - HTTP 上传并写入每日文章
 - WebSocket base64 上传入口
+- 目录监听后自动批量发布
+- 目录频繁变化时的防抖与最终版本发布
 - frontmatter 生成
 - `tags` / `categories` 写入
 - 附件重名自动重命名

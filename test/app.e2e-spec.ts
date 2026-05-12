@@ -20,6 +20,9 @@ type HealthResponse = {
   content: {
     ready: boolean;
   };
+  watcher: {
+    enabled: boolean;
+  };
 };
 
 type GitFixture = {
@@ -39,11 +42,14 @@ type UploadResponse = {
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
   let fixture: GitFixture;
+  let watchRoot: string;
   let AppModuleClass: typeof import('./../src/app.module').AppModule;
   const originalEnv = { ...process.env };
 
   beforeAll(async () => {
     fixture = await createGitFixture();
+    watchRoot = path.join(fixture.repoPath, '..', 'watch-root');
+    await fs.mkdir(watchRoot, { recursive: true });
     process.env.CONTENT_REPO_PATH = fixture.repoPath;
     process.env.CONTENT_POSTS_DIR = 'content/posts';
     process.env.CONTENT_ASSETS_DIR = 'public/uploads';
@@ -55,6 +61,8 @@ describe('AppController (e2e)', () => {
     process.env.CONTENT_DEFAULT_TAGS = 'default-tag';
     process.env.CONTENT_DEFAULT_CATEGORIES = 'default-category';
     process.env.CONTENT_DEFAULT_DRAFT = 'false';
+    process.env.CONTENT_WATCH_ENABLED = 'false';
+    process.env.CONTENT_WATCH_SOURCE_ROOT = watchRoot;
     ({ AppModule: AppModuleClass } = jest.requireActual<
       typeof import('./../src/app.module')
     >('./../src/app.module'));
@@ -80,6 +88,7 @@ describe('AppController (e2e)', () => {
         expect(responseBody.status).toBe('ok');
         expect(responseBody.websocket.ready).toBe(true);
         expect(responseBody.content.ready).toBe(true);
+        expect(responseBody.watcher.enabled).toBe(false);
       });
   });
 

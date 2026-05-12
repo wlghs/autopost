@@ -24,4 +24,15 @@ export default registerAs('content', () => ({
   defaultTags: parseCsv(process.env.CONTENT_DEFAULT_TAGS),
   defaultCategories: parseCsv(process.env.CONTENT_DEFAULT_CATEGORIES),
   defaultDraft: (process.env.CONTENT_DEFAULT_DRAFT ?? 'false') === 'true',
+  watchEnabled: (process.env.CONTENT_WATCH_ENABLED ?? 'false') === 'true',
+  watchSourceRoot: process.env.CONTENT_WATCH_SOURCE_ROOT ?? '',
+  watchDebounceMs: parseInt(process.env.CONTENT_WATCH_DEBOUNCE_MS ?? '3000', 10),
+  watchStabilityMs: parseInt(
+    process.env.CONTENT_WATCH_STABILITY_MS ?? '1000',
+    10,
+  ),
+  watchPollIntervalMs: parseInt(
+    process.env.CONTENT_WATCH_POLL_INTERVAL_MS ?? '1000',
+    10,
+  ),
 }));

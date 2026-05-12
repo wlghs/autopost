@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ContentService } from './content/content.service';
+import { ContentWatchService } from './content/content-watch.service';
 import { RealtimeService } from './realtime/realtime.service';
 
 describe('AppController', () => {
@@ -29,6 +30,12 @@ describe('AppController', () => {
           provide: ContentService,
           useValue: {
             getStatus: jest.fn().mockReturnValue({ ready: true }),
+          },
+        },
+        {
+          provide: ContentWatchService,
+          useValue: {
+            getStatus: jest.fn().mockReturnValue({ ready: false }),
           },
         },
       ],

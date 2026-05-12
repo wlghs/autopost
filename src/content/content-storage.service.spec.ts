@@ -108,4 +108,37 @@ describe('ContentStorageService', () => {
     expect(article).toContain('## 10:16:12 Second Clip');
     expect(article).toContain('[video: clip.mp4]');
   });
+
+  it('writes multiple files into a single section for batch publishing', async () => {
+    const publishedAt = DateTime.fromISO('2026-05-08T20:30:00+08:00');
+
+    const result = await service.writeContentBatch(
+      [
+        {
+          filename: 'cover.png',
+          mimeType: 'image/png',
+          buffer: Buffer.from('image-content'),
+        },
+        {
+          filename: 'note.mp3',
+          mimeType: 'audio/mpeg',
+          buffer: Buffer.from('audio-content'),
+        },
+      ],
+      publishedAt,
+      {
+        title: 'Auto Publish',
+      },
+    );
+
+    const article = await fs.readFile(
+      path.join(tempDir, result.articlePath),
+      'utf8',
+    );
+
+    expect(result.assetPaths).toHaveLength(2);
+    expect(article).toContain('## 20:30:00 Auto Publish');
+    expect(article).toContain('![cover.png]');
+    expect(article).toContain('[audio: note.mp3]');
+  });
 });

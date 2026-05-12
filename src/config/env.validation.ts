@@ -31,4 +31,19 @@ export const envValidationSchema = Joi.object({
     .truthy('true')
     .falsy('false')
     .default(false),
+  CONTENT_WATCH_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
+  CONTENT_WATCH_SOURCE_ROOT: Joi.alternatives().conditional(
+    'CONTENT_WATCH_ENABLED',
+    {
+      is: true,
+      then: Joi.string().required(),
+      otherwise: Joi.string().allow('').default(''),
+    },
+  ),
+  CONTENT_WATCH_DEBOUNCE_MS: Joi.number().integer().min(100).default(3000),
+  CONTENT_WATCH_STABILITY_MS: Joi.number().integer().min(0).default(1000),
+  CONTENT_WATCH_POLL_INTERVAL_MS: Joi.number().integer().min(100).default(1000),
 });

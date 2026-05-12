@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ContentService } from './content/content.service';
+import { ContentWatchService } from './content/content-watch.service';
 import { WS_EVENTS, WS_NAMESPACE } from './realtime/constants';
 
 @Injectable()
@@ -8,6 +9,7 @@ export class AppService {
   constructor(
     private readonly configService: ConfigService,
     private readonly contentService: ContentService,
+    private readonly contentWatchService: ContentWatchService,
   ) {}
 
   getOverview() {
@@ -31,6 +33,7 @@ export class AppService {
         events: WS_EVENTS,
       },
       content: this.contentService.getStatus(),
+      watcher: this.contentWatchService.getStatus(),
     };
   }
 

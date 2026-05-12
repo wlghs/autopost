@@ -2,7 +2,12 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { DateTime } from 'luxon';
 import { ContentGitService } from './content-git.service';
 import { ContentStorageService } from './content-storage.service';
-import { ContentPublicationResult, PublishContentInput } from './content.types';
+import {
+  BatchContentPublicationResult,
+  ContentPublicationResult,
+  PublishBatchContentInput,
+  PublishContentInput,
+} from './content.types';
 
 @Injectable()
 export class ContentService {
@@ -43,16 +48,74 @@ export class ContentService {
         input,
         publishedAt,
       );
-
-      const gitResult = await this.contentGitService.commitAndPush(
+      const gitResult = await this.commitPublishedPaths(
         config,
+        publishedAt,
         [writeResult.articlePath, writeResult.assetPath],
-        `content: update daily post for ${publishedAt.toFormat('yyyy-MM-dd')}`,
       );
 
       return {
         articlePath: writeResult.articlePath,
         assetPath: writeResult.assetPath,
+        articleCreated: writeResult.articleCreated,
+        sectionHeading: writeResult.sectionHeading,
+        publishedAt: publishedAt.toISO() ?? '',
+        source: input.source,
+        git: gitResult,
+      };
+    });
+  }
+
+  async publishBatchContent(
+    input: PublishBatchContentInput,
+  ): Promise<BatchContentPublicationResult> {
+    if (input.files.length === 0) {
+      throw new BadRequestException('files must not be empty.');
+    }
+
+    for (const file of input.files) {
+      if (!file.filename.trim()) {
+        throw new BadRequestException('filename is required.');
+      }
+
+      if (!file.mimeType.trim()) {
+        throw new BadRequestException('mimeType is required.');
+      }
+
+      if (file.buffer.length === 0) {
+        throw new BadRequestException('Uploaded file is empty.');
+      }
+    }
+
+    return this.runSerialized(async () => {
+      const config = this.contentStorageService.getConfig();
+      const publishedAt = this.resolvePublishedAt(
+        input.publishedAt,
+        config.timezone,
+      );
+
+      const sortedFiles = [...input.files].sort((left, right) =>
+        left.filename.localeCompare(right.filename),
+      );
+      const writeResult = await this.contentStorageService.writeContentBatch(
+        sortedFiles,
+        publishedAt,
+        {
+          title: input.title,
+          text: input.text,
+          tags: input.tags,
+          categories: input.categories,
+        },
+      );
+      const gitResult = await this.commitPublishedPaths(
+        config,
+        publishedAt,
+        [writeResult.articlePath, ...writeResult.assetPaths],
+      );
+
+      return {
+        articlePath: writeResult.articlePath,
+        assetPaths: writeResult.assetPaths,
         articleCreated: writeResult.articleCreated,
         sectionHeading: writeResult.sectionHeading,
         publishedAt: publishedAt.toISO() ?? '',
@@ -87,5 +150,17 @@ export class ContentService {
       () => undefined,
     );
     return next;
+  }
+
+  private commitPublishedPaths(
+    config: ReturnType<ContentStorageService['getConfig']>,
+    publishedAt: DateTime,
+    paths: string[],
+  ) {
+    return this.contentGitService.commitAndPush(
+      config,
+      paths,
+      `content: update daily post for ${publishedAt.toFormat('yyyy-MM-dd')}`,
+    );
   }
 }

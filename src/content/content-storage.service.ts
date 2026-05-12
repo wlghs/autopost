@@ -7,6 +7,7 @@ import { ContentGitService } from './content-git.service';
 import {
   ContentConfig,
   ContentStatus,
+  ContentWatcherConfig,
   PublishContentInput,
 } from './content.types';
 import {
@@ -42,6 +43,16 @@ export class ContentStorageService implements OnModuleInit {
     };
   }
 
+  getWatcherConfig(): ContentWatcherConfig {
+    return {
+      enabled: this.getBoolean('content.watchEnabled'),
+      sourceRoot: this.getOptionalString('content.watchSourceRoot'),
+      debounceMs: this.getNumber('content.watchDebounceMs'),
+      stabilityMs: this.getNumber('content.watchStabilityMs'),
+      pollIntervalMs: this.getNumber('content.watchPollIntervalMs'),
+    };
+  }
+
   getConfig(): ContentConfig {
     return {
       repoPath: this.getRequiredString('content.repoPath'),
@@ -67,6 +78,54 @@ export class ContentStorageService implements OnModuleInit {
     articleCreated: boolean;
     sectionHeading: string;
   }> {
+    const result = await this.writeContentBatch(
+      [
+        {
+          filename: input.filename,
+          mimeType: input.mimeType,
+          buffer: input.buffer,
+        },
+      ],
+      publishedAt,
+      {
+        title: input.title,
+        text: input.text,
+        tags: input.tags,
+        categories: input.categories,
+      },
+    );
+
+    return {
+      articlePath: result.articlePath,
+      assetPath: result.assetPaths[0] ?? '',
+      articleCreated: result.articleCreated,
+      sectionHeading: result.sectionHeading,
+    };
+  }
+
+  async writeContentBatch(
+    files: Array<{
+      filename: string;
+      mimeType: string;
+      buffer: Buffer;
+    }>,
+    publishedAt: DateTime,
+    metadata?: {
+      title?: string;
+      text?: string;
+      tags?: string[];
+      categories?: string[];
+    },
+  ): Promise<{
+    articlePath: string;
+    assetPaths: string[];
+    articleCreated: boolean;
+    sectionHeading: string;
+  }> {
+    if (files.length === 0) {
+      throw new Error('files must not be empty.');
+    }
+
     const config = this.getConfig();
     const articleDate = publishedAt.toFormat('yyyy-MM-dd');
     const articleFileName = `${articleDate}-${sanitizeSlug(config.dailyName)}.md`;
@@ -78,34 +137,61 @@ export class ContentStorageService implements OnModuleInit {
     const assetRelativeDirectory = toPosixPath(
       path.join(config.assetsDir, publishedAt.toFormat('yyyy/MM/dd')),
     );
-    const safeFilename = sanitizeFilename(input.filename);
-    const resolvedAssetPath = await this.resolveAvailableAssetPath(
-      path.join(config.repoPath, assetRelativeDirectory, safeFilename),
-      path.join(assetRelativeDirectory, safeFilename),
-    );
 
     await fs.mkdir(path.dirname(articleAbsolutePath), { recursive: true });
-    await fs.mkdir(path.dirname(resolvedAssetPath.absolutePath), {
-      recursive: true,
-    });
-    await fs.writeFile(resolvedAssetPath.absolutePath, input.buffer);
 
-    const assetMarkdownPath = toPosixPath(
-      path.relative(
-        path.dirname(articleAbsolutePath),
-        resolvedAssetPath.absolutePath,
-      ),
+    const assetEntries: Array<{
+      relativePath: string;
+      markdownPath: string;
+      filename: string;
+      mimeType: string;
+    }> = [];
+
+    for (const file of files) {
+      const safeFilename = sanitizeFilename(file.filename);
+      const resolvedAssetPath = await this.resolveAvailableAssetPath(
+        path.join(config.repoPath, assetRelativeDirectory, safeFilename),
+        path.join(assetRelativeDirectory, safeFilename),
+      );
+
+      await fs.mkdir(path.dirname(resolvedAssetPath.absolutePath), {
+        recursive: true,
+      });
+      await fs.writeFile(resolvedAssetPath.absolutePath, file.buffer);
+
+      const assetMarkdownPath = toPosixPath(
+        path.relative(
+          path.dirname(articleAbsolutePath),
+          resolvedAssetPath.absolutePath,
+        ),
+      );
+
+      assetEntries.push({
+        relativePath: resolvedAssetPath.relativePath,
+        markdownPath: assetMarkdownPath,
+        filename: path.basename(resolvedAssetPath.absolutePath),
+        mimeType: file.mimeType,
+      });
+    }
+
+    const sectionHeading = this.buildSectionHeading(
+      publishedAt,
+      metadata?.title,
     );
-    const sectionHeading = this.buildSectionHeading(publishedAt, input.title);
     const sectionBody = this.renderSection(
       sectionHeading,
-      input,
-      assetMarkdownPath,
-      path.basename(resolvedAssetPath.absolutePath),
+      metadata?.text,
+      assetEntries.map((entry) =>
+        this.renderAssetReference(
+          entry.mimeType,
+          entry.markdownPath,
+          entry.filename,
+        ),
+      ),
     );
 
     if (!articleExists) {
-      const frontmatter = this.renderFrontmatter(config, publishedAt, input);
+      const frontmatter = this.renderFrontmatter(config, publishedAt, metadata);
       await fs.writeFile(
         articleAbsolutePath,
         `${frontmatter}\n\n${sectionBody}\n`,
@@ -127,7 +213,7 @@ export class ContentStorageService implements OnModuleInit {
 
     return {
       articlePath: articleRelativePath,
-      assetPath: resolvedAssetPath.relativePath,
+      assetPaths: assetEntries.map((entry) => entry.relativePath),
       articleCreated: !articleExists,
       sectionHeading,
     };
@@ -140,6 +226,11 @@ export class ContentStorageService implements OnModuleInit {
     }
 
     return value;
+  }
+
+  private getOptionalString(key: string): string {
+    const value: unknown = this.configService.get(key, { infer: true });
+    return typeof value === 'string' ? value : '';
   }
 
   private getStringArray(key: string): string[] {
@@ -158,6 +249,11 @@ export class ContentStorageService implements OnModuleInit {
     return typeof value === 'boolean' ? value : value === 'true';
   }
 
+  private getNumber(key: string): number {
+    const value: unknown = this.configService.get(key, { infer: true });
+    return typeof value === 'number' ? value : Number(value);
+  }
+
   private async ensureDirectories(config: ContentConfig): Promise<void> {
     await fs.mkdir(path.join(config.repoPath, config.postsDir), {
       recursive: true,
@@ -170,10 +266,13 @@ export class ContentStorageService implements OnModuleInit {
   private renderFrontmatter(
     config: ContentConfig,
     publishedAt: DateTime,
-    input: PublishContentInput,
+    input?: {
+      tags?: string[];
+      categories?: string[];
+    },
   ): string {
-    const tags = input.tags ?? config.defaultTags;
-    const categories = input.categories ?? config.defaultCategories;
+    const tags = input?.tags ?? config.defaultTags;
+    const categories = input?.categories ?? config.defaultCategories;
     const title = `${publishedAt.toFormat('yyyy-MM-dd')} ${sanitizeSlug(config.dailyName)}`;
 
     return [
@@ -202,25 +301,20 @@ export class ContentStorageService implements OnModuleInit {
 
   private renderSection(
     sectionHeading: string,
-    input: PublishContentInput,
-    assetMarkdownPath: string,
-    assetFilename: string,
+    text: string | undefined,
+    assetReferences: string[],
   ): string {
     const parts = [sectionHeading];
-    const text = input.text ? escapeMarkdownText(input.text) : '';
+    const normalizedText = text ? escapeMarkdownText(text) : '';
 
-    if (text) {
-      parts.push('', text);
+    if (normalizedText) {
+      parts.push('', normalizedText);
     }
 
-    parts.push(
-      '',
-      this.renderAssetReference(
-        input.mimeType,
-        assetMarkdownPath,
-        assetFilename,
-      ),
-    );
+    if (assetReferences.length > 0) {
+      parts.push('', ...assetReferences);
+    }
+
     return parts.join('\n');
   }
 

@@ -7,7 +7,21 @@ export type PublishContentInput = {
   tags?: string[];
   categories?: string[];
   publishedAt?: string;
-  source: 'http' | 'ws';
+  source: 'http' | 'ws' | 'watch';
+};
+
+export type PublishBatchContentInput = {
+  files: Array<{
+    filename: string;
+    mimeType: string;
+    buffer: Buffer;
+  }>;
+  title?: string;
+  text?: string;
+  tags?: string[];
+  categories?: string[];
+  publishedAt?: string;
+  source: 'watch';
 };
 
 export type ContentConfig = {
@@ -30,7 +44,21 @@ export type ContentPublicationResult = {
   articleCreated: boolean;
   sectionHeading: string;
   publishedAt: string;
-  source: 'http' | 'ws';
+  source: 'http' | 'ws' | 'watch';
+  git: {
+    branch: string;
+    commitHash: string;
+    pushed: boolean;
+  };
+};
+
+export type BatchContentPublicationResult = {
+  articlePath: string;
+  assetPaths: string[];
+  articleCreated: boolean;
+  sectionHeading: string;
+  publishedAt: string;
+  source: 'watch';
   git: {
     branch: string;
     commitHash: string;
@@ -45,4 +73,22 @@ export type ContentStatus = {
   assetsDir: string;
   branch: string;
   timezone: string;
+};
+
+export type ContentWatcherConfig = {
+  enabled: boolean;
+  sourceRoot: string;
+  debounceMs: number;
+  stabilityMs: number;
+  pollIntervalMs: number;
+};
+
+export type ContentWatcherStatus = {
+  enabled: boolean;
+  ready: boolean;
+  sourceRoot: string | null;
+  activeDateDir: string | null;
+  pendingChanges: number;
+  lastPublishedAt: string | null;
+  lastError: string | null;
 };
